@@ -24,7 +24,7 @@ function getCleanServerUrl() {
 
 function getCleanToken() {
   const raw = (syncTokenInput.value || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
-  return raw.length >= 4 ? raw : generateToken();
+  return raw.length >= 4 ? raw : "";
 }
 
 function setStatus(type, text) {
@@ -43,7 +43,7 @@ async function saveSettings() {
 
 async function init() {
   const stored = await chrome.storage.local.get(["oymSyncToken", "oymServerUrl"]);
-  const token = stored.oymSyncToken || generateToken();
+  const token = stored.oymSyncToken || "";
   const serverUrl = stored.oymServerUrl || DEFAULT_SERVER_URL;
   syncTokenInput.value = token;
   serverUrlInput.value = serverUrl;
@@ -164,6 +164,13 @@ syncBtn.addEventListener("click", async () => {
       throw new Error(data.message || "Error al procesar los datos en O&M Mobile.");
     }
 
+    const resolvedId = data.syncId || data.data?.student?.matricula?.toUpperCase() || token;
+    if (resolvedId) {
+      syncTokenInput.value = resolvedId;
+      await chrome.storage.local.set({ oymSyncToken: resolvedId });
+    }
+
+    const finalAppUrl = `${serverUrl}/?synced=1&token=${encodeURIComponent(resolvedId)}`;
     const studentName = data.data?.student?.firstName || "Estudiante";
     const coursesCount = data.data?.courses?.length ?? 0;
     const assignmentsCount = data.data?.assignments?.length ?? 0;
@@ -173,11 +180,11 @@ syncBtn.addEventListener("click", async () => {
 
     setStatus(
       "ok",
-      `¡Listo ${studentName}! (${syncedCount} módulos · ${coursesCount} materias · ${assignmentsCount} asignaciones · ${gradesCount} notas · Índice ${gpa}).`
+      `¡Listo ${studentName} (${resolvedId})! (${syncedCount} módulos · ${coursesCount} materias · ${assignmentsCount} asignaciones · ${gradesCount} notas · Índice ${gpa}).`
     );
 
     setTimeout(() => {
-      chrome.tabs.create({ url: appUrl });
+      chrome.tabs.create({ url: finalAppUrl });
     }, 550);
   } catch (err) {
     const msg =

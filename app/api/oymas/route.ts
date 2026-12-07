@@ -51,6 +51,13 @@ function resolveRequestToken(request: NextRequest, bodyToken?: string): string {
   return sanitizeSyncToken(bodyToken || fromHeader || fromQuery);
 }
 
+function resolveCanonicalSyncId(matricula: string | undefined, fallbackToken: string): string {
+  if (matricula && /^\d{2}-[a-z]{3,5}-\d-\d{3,4}$/i.test(matricula.trim())) {
+    return sanitizeSyncToken(matricula);
+  }
+  return fallbackToken;
+}
+
 function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }
@@ -1555,8 +1562,15 @@ export async function POST(request: NextRequest): Promise<NextResponse<OymasApiR
       },
     };
 
-    await setSyncedOymasData(finalData, syncToken);
-    return NextResponse.json({ ok: true, data: finalData }, { status: 200, headers });
+    const canonicalId = resolveCanonicalSyncId(finalData.student.matricula, syncToken);
+    await setSyncedOymasData(finalData, canonicalId);
+    if (canonicalId !== syncToken && syncToken !== "local-default") {
+      await setSyncedOymasData(finalData, syncToken);
+    }
+    return NextResponse.json(
+      { ok: true, syncId: canonicalId, data: finalData },
+      { status: 200, headers }
+    );
   }
 
   // Modo Sincronización Directa de 1 página desde Extensión de Chrome
@@ -1658,11 +1672,16 @@ export async function POST(request: NextRequest): Promise<NextResponse<OymasApiR
           }
         : parsedData;
 
-    await setSyncedOymasData(mergedData, syncToken);
+    const canonicalId = resolveCanonicalSyncId(mergedData.student.matricula, syncToken);
+    await setSyncedOymasData(mergedData, canonicalId);
+    if (canonicalId !== syncToken && syncToken !== "local-default") {
+      await setSyncedOymasData(mergedData, syncToken);
+    }
 
     return NextResponse.json(
       {
         ok: true,
+        syncId: canonicalId,
         data: mergedData,
       },
       { status: 200, headers }
@@ -1753,11 +1772,13 @@ export async function POST(request: NextRequest): Promise<NextResponse<OymasApiR
     }
 
     const parsedData = parseProfileHtml(html, upstreamResponse.status);
-    await setSyncedOymasData(parsedData, syncToken);
+    const canonicalId = resolveCanonicalSyncId(parsedData.student.matricula, syncToken);
+    await setSyncedOymasData(parsedData, canonicalId);
 
     return NextResponse.json(
       {
         ok: true,
+        syncId: canonicalId,
         data: parsedData,
       },
       { status: 200, headers }

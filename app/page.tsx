@@ -172,17 +172,9 @@ function formatRelativeSync(iso?: string): string {
 const LOCAL_CACHE_KEY = "oym_cached_data_v1";
 const SYNC_TOKEN_KEY = "oym_sync_token_v1";
 
-function generateSyncToken(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const pick = (len: number) =>
-    Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
-  return `OYM-${pick(4)}-${pick(4)}`;
-}
-
-function buildBookmarkletCode(appOrigin: string, syncToken: string): string {
+function buildBookmarkletCode(appOrigin: string): string {
   const safeOrigin = appOrigin.replace(/\/+$/, "");
-  const safeToken = syncToken.trim().toUpperCase();
-  const code = `(async()=>{const T='${safeToken}',A='${safeOrigin}';const b=document.createElement('div');b.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#0055A5;color:#fff;padding:10px 16px;border-radius:14px;font:600 13px -apple-system,system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35);max-width:90vw;text-align:center';document.body.appendChild(b);const s=(m,e)=>{b.textContent=m;if(e)b.style.background='#DC2626';};if(!location.hostname.includes('lms2.oymas.edu.do')){s('Abre primero lms2.oymas.edu.do/profile.php',1);setTimeout(()=>b.remove(),4000);return;}s('O&M Mobile: Sincronizando 7 módulos...');try{const o=location.origin,u=location.href,h=document.documentElement.outerHTML,n=x=>new URL(x).pathname.replace(/\\/+$/,''),cp=n(u);const t={profile:o+'/profile.php',asignaturas:o+'/asignaturas.php',assignments:o+'/assignment.php',announcements:o+'/anuncio.php',grades:o+'/universidad/relacion-materias/',finance:o+'/universidad/estado-financiero/',schedule:o+'/universidad/horario-clases/'};const pages={};await Promise.all(Object.entries(t).map(async([k,l])=>{if(n(l)===cp){pages[k]={html:h,url:u};return;}try{const r=await fetch(l,{credentials:'include'});if(r.ok){const x=await r.text();if(x.length>500)pages[k]={html:x,url:r.url||l};}}catch{}}));const res=await fetch(A+'/api/oymas',{method:'POST',headers:{'Content-Type':'application/json','X-Sync-Token':T},body:JSON.stringify({pages,syncToken:T})});const d=await res.json();if(!d.ok)throw new Error(d.message||'Error al sincronizar');s('¡Listo! Abriendo O&M Mobile...');location.href=A+'/?synced=1&token='+encodeURIComponent(T);}catch(e){s('Error: '+(e.message||e),1);setTimeout(()=>b.remove(),6000);}})();`;
+  const code = `(async()=>{const A='${safeOrigin}';const b=document.createElement('div');b.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#0055A5;color:#fff;padding:10px 16px;border-radius:14px;font:600 13px -apple-system,system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35);max-width:90vw;text-align:center';document.body.appendChild(b);const s=(m,e)=>{b.textContent=m;if(e)b.style.background='#DC2626';};if(!location.hostname.includes('lms2.oymas.edu.do')){s('Abre primero lms2.oymas.edu.do/profile.php',1);setTimeout(()=>b.remove(),4000);return;}s('O&M Mobile: Sincronizando 7 módulos...');try{const o=location.origin,u=location.href,h=document.documentElement.outerHTML,n=x=>new URL(x).pathname.replace(/\\/+$/,''),cp=n(u);const t={profile:o+'/profile.php',asignaturas:o+'/asignaturas.php',assignments:o+'/assignment.php',announcements:o+'/anuncio.php',grades:o+'/universidad/relacion-materias/',finance:o+'/universidad/estado-financiero/',schedule:o+'/universidad/horario-clases/'};const pages={};await Promise.all(Object.entries(t).map(async([k,l])=>{if(n(l)===cp){pages[k]={html:h,url:u};return;}try{const r=await fetch(l,{credentials:'include'});if(r.ok){const x=await r.text();if(x.length>500)pages[k]={html:x,url:r.url||l};}}catch{}}));const res=await fetch(A+'/api/oymas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pages})});const d=await res.json();if(!d.ok)throw new Error(d.message||'Error al sincronizar');const id=d.syncId||d.data?.student?.matricula||'';s('¡Listo! Abriendo O&M Mobile...');location.href=A+'/?synced=1&token='+encodeURIComponent(id);}catch(e){s('Error: '+(e.message||e),1);setTimeout(()=>b.remove(),6000);}})();`;
   return `javascript:${code}`;
 }
 
@@ -235,10 +227,20 @@ export default function OymMobilePage() {
   const [onlyPhpLinks, setOnlyPhpLinks] = useState<boolean>(true);
   const [copiedHref, setCopiedHref] = useState<string | null>(null);
 
-  const persistLocally = (nextData: OymasDashboardData) => {
+  const persistLocally = (nextData: OymasDashboardData, explicitId?: string) => {
     if (typeof window !== "undefined" && nextData.mode === "live") {
       try {
         window.localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(nextData));
+        const mat = nextData.student?.matricula?.trim().toUpperCase();
+        const stableId =
+          mat && /^\d{2}-[A-Z]{3,5}-\d-\d{3,4}$/.test(mat)
+            ? mat
+            : explicitId?.trim().toUpperCase();
+        if (stableId) {
+          window.localStorage.setItem(SYNC_TOKEN_KEY, stableId);
+          setSyncToken(stableId);
+          setTokenInput(stableId);
+        }
       } catch {
         // Ignore storage quota errors
       }
@@ -247,13 +249,14 @@ export default function OymMobilePage() {
 
   const loadSyncedData = async (explicitToken?: string) => {
     const activeToken = (explicitToken ?? syncToken).trim();
-    const query = activeToken ? `?token=${encodeURIComponent(activeToken)}` : "";
+    if (!activeToken) return false;
+    const query = `?token=${encodeURIComponent(activeToken)}`;
     try {
       const res = await fetch(`/api/oymas${query}`, { method: "GET", cache: "no-store" });
       const payload = (await res.json()) as OymasApiResponse;
       if (payload.ok) {
         setData(payload.data);
-        persistLocally(payload.data);
+        persistLocally(payload.data, payload.syncId || activeToken);
         setShowConnectModal(false);
         return true;
       }
@@ -291,16 +294,16 @@ export default function OymMobilePage() {
         navigator.serviceWorker.register("/sw.js").catch(() => {});
       }
 
-      // Resolve personal syncToken (from ?token= query, localStorage, or generate a new one)
+      // Resolve stable student ID (matrícula from ?token= query or localStorage; never randomly regenerated)
       const params = new URLSearchParams(window.location.search);
       const urlToken = params.get("token")?.trim().toUpperCase();
-      let resolvedToken = urlToken || window.localStorage.getItem(SYNC_TOKEN_KEY) || "";
-      if (!resolvedToken) {
-        resolvedToken = generateSyncToken();
+      const savedToken = window.localStorage.getItem(SYNC_TOKEN_KEY)?.trim().toUpperCase() || "";
+      const resolvedToken = urlToken || savedToken;
+      if (resolvedToken) {
+        window.localStorage.setItem(SYNC_TOKEN_KEY, resolvedToken);
+        setSyncToken(resolvedToken);
+        setTokenInput(resolvedToken);
       }
-      window.localStorage.setItem(SYNC_TOKEN_KEY, resolvedToken);
-      setSyncToken(resolvedToken);
-      setTokenInput(resolvedToken);
 
       // Immediately hydrate last synced snapshot for instant offline startup on mobile
       try {
@@ -309,13 +312,21 @@ export default function OymMobilePage() {
           const parsed = JSON.parse(cached) as OymasDashboardData;
           if (parsed?.student?.fullName) {
             setData(parsed);
+            if (!resolvedToken && parsed.student.matricula) {
+              const mat = parsed.student.matricula.trim().toUpperCase();
+              window.localStorage.setItem(SYNC_TOKEN_KEY, mat);
+              setSyncToken(mat);
+              setTokenInput(mat);
+            }
           }
         }
       } catch {
         // Ignore corrupt local cache
       }
 
-      void loadSyncedData(resolvedToken);
+      if (resolvedToken) {
+        void loadSyncedData(resolvedToken);
+      }
     }
   }, []);
 
@@ -456,7 +467,7 @@ export default function OymMobilePage() {
     if (cleaned.length < 4) {
       setErrorBanner({
         reason: "INVALID_TOKEN",
-        message: "Ingresa un código de vinculación válido (ej. OYM-7K9P-3M2X).",
+        message: "Ingresa tu matrícula O&M (ej. 23-sisn-8-004).",
       });
       return;
     }
@@ -471,7 +482,7 @@ export default function OymMobilePage() {
     if (!found) {
       setErrorBanner({
         reason: "NO_SYNCED_DATA",
-        message: `Código ${cleaned} guardado. Ahora abre la extensión en Chrome, pega este código y pulsa "Sincronizar Todo".`,
+        message: `Aún no hay datos sincronizados para ${cleaned}. Abre el portal O&M y toca tu favorito "Sync O&M" (o la extensión en Chrome) para sincronizar.`,
       });
     }
   };
@@ -487,10 +498,7 @@ export default function OymMobilePage() {
     }
   };
 
-  const bookmarkletCode = useMemo(
-    () => buildBookmarkletCode(appOrigin, syncToken || "OYM-DEMO-0001"),
-    [appOrigin, syncToken]
-  );
+  const bookmarkletCode = useMemo(() => buildBookmarkletCode(appOrigin), [appOrigin]);
 
   const handleCopyBookmarklet = async () => {
     try {
@@ -606,7 +614,7 @@ export default function OymMobilePage() {
         <ChevronRight className="h-4 w-4 shrink-0 text-white/80 transition-transform group-hover:translate-x-0.5" />
       </button>
 
-      {/* Option 1: Multi-user Sync Code (iPhone / PC Pairing) */}
+      {/* Option 1: Access by Student Matrícula (stable across all devices) */}
       <div className="rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)] dark:border-white/10 dark:bg-[#1C1C1E]">
         <div className="mb-3 flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0055A5]/10 text-[#0055A5] dark:bg-blue-500/20 dark:text-blue-400">
@@ -614,10 +622,10 @@ export default function OymMobilePage() {
           </div>
           <div>
             <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-50">
-              Vincular con tu Código Privado
+              Entrar con tu Matrícula
             </h2>
             <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-              Usa el mismo código en la extensión y en tu iPhone
+              Tu matrícula queda vinculada en iPhone, Android y PC
             </p>
           </div>
         </div>
@@ -626,25 +634,27 @@ export default function OymMobilePage() {
           <input
             id={isModal ? "oymas-token-modal" : "oymas-token"}
             name="syncToken"
-            aria-label="Código de vinculación personal"
+            aria-label="Matrícula O&M"
             type="text"
             value={tokenInput}
             onChange={(e) => setTokenInput(e.target.value.toUpperCase())}
-            placeholder="OYM-XXXX-XXXX"
-            className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-zinc-50/80 px-3 py-2.5 font-mono text-xs font-semibold tracking-wider text-zinc-800 focus:border-[#0055A5] focus:bg-white focus:outline-none dark:border-white/10 dark:bg-black/40 dark:text-zinc-100"
+            placeholder="23-SISN-8-004"
+            className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-zinc-50/80 px-3 py-2.5 font-mono text-xs font-semibold tracking-wider text-zinc-800 placeholder:text-zinc-400 focus:border-[#0055A5] focus:bg-white focus:outline-none dark:border-white/10 dark:bg-black/40 dark:text-zinc-100"
           />
-          <button
-            type="button"
-            onClick={() => void handleCopySyncToken()}
-            title="Copiar código"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-600 hover:text-zinc-900 dark:border-white/10 dark:bg-black/40 dark:text-zinc-300"
-          >
-            {copiedToken ? (
-              <Check className="h-4 w-4 text-emerald-500" />
-            ) : (
-              <Copy className="h-4 w-4" />
-            )}
-          </button>
+          {syncToken && (
+            <button
+              type="button"
+              onClick={() => void handleCopySyncToken()}
+              title="Copiar matrícula"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-600 hover:text-zinc-900 dark:border-white/10 dark:bg-black/40 dark:text-zinc-300"
+            >
+              {copiedToken ? (
+                <Check className="h-4 w-4 text-emerald-500" />
+              ) : (
+                <Copy className="h-4 w-4" />
+              )}
+            </button>
+          )}
         </div>
 
         <button
@@ -656,12 +666,12 @@ export default function OymMobilePage() {
           {loadingMode === "live" ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              Buscando datos sincronizados...
+              Buscando tu perfil sincronizado...
             </>
           ) : (
             <>
               <Wifi className="h-4 w-4" />
-              Cargar mis datos con este código
+              Cargar mis datos
             </>
           )}
         </button>
@@ -810,10 +820,7 @@ export default function OymMobilePage() {
                 Sync en 1 toque (Bookmarklet)
               </h3>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Para tu código{" "}
-                <span className="font-mono font-semibold text-[#0055A5] dark:text-blue-400">
-                  {syncToken}
-                </span>
+                Universal: detecta tu matrícula automáticamente
               </p>
             </div>
             <button
@@ -1873,10 +1880,10 @@ export default function OymMobilePage() {
                     </div>
                     <div>
                       <p className="text-sm font-medium text-zinc-900 dark:text-white">
-                        Tu Código de Vinculación
+                        ID vinculado (Matrícula)
                       </p>
                       <p className="font-mono text-[11px] font-semibold text-[#0055A5] dark:text-blue-400">
-                        {syncToken || "Generando..."}
+                        {syncToken || data.student.matricula.toUpperCase()}
                       </p>
                     </div>
                   </div>

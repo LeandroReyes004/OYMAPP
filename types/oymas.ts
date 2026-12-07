@@ -192,6 +192,7 @@ export type OymasErrorReason =
 
 export interface OymasApiSuccessResponse {
   ok: true;
+  syncId?: string;
   data: OymasDashboardData;
 }
 
