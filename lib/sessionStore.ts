@@ -23,12 +23,39 @@ export function sanitizeSyncToken(raw?: string | null): string {
 }
 
 function getUpstashConfig(): { url: string; token: string } | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  const url = (
+    process.env.UPSTASH_REDIS_REST_URL ||
+    process.env.KV_REST_API_URL ||
+    ""
+  ).trim();
+  const token = (
+    process.env.UPSTASH_REDIS_REST_TOKEN ||
+    process.env.KV_REST_API_TOKEN ||
+    ""
+  ).trim();
+
   if (url && token) {
     return { url: url.replace(/\/+$/, ""), token };
   }
   return null;
+}
+
+async function runRedisCommand<T = unknown>(
+  config: { url: string; token: string },
+  command: (string | number)[]
+): Promise<T | null> {
+  const res = await fetch(config.url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${config.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(command),
+    cache: "no-store",
+  });
+  if (!res.ok) return null;
+  const json = (await res.json()) as { result?: T | null };
+  return json.result ?? null;
 }
 
 function loadLocalStore(): StoreMap {
@@ -40,7 +67,6 @@ function loadLocalStore(): StoreMap {
       const raw = fs.readFileSync(CACHE_FILE, "utf8");
       const parsed = JSON.parse(raw) as unknown;
       if (parsed && typeof parsed === "object") {
-        // Migrate legacy single-session file format automatically
         if ("student" in parsed && "mode" in parsed) {
           const migrated: StoreMap = { [DEFAULT_TOKEN]: parsed as OymasDashboardData };
           globalThis.__oymasStoreMap = migrated;
@@ -77,22 +103,15 @@ export async function setSyncedOymasData(
     const redisKey = `oym:sync:${tokenKey}`;
     try {
       if (data === null) {
-        await fetch(`${upstash.url}/del/${encodeURIComponent(redisKey)}`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${upstash.token}` },
-        });
+        await runRedisCommand(upstash, ["DEL", redisKey]);
       } else {
-        await fetch(
-          `${upstash.url}/set/${encodeURIComponent(redisKey)}?EX=${UPSTASH_TTL_SECONDS}`,
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${upstash.token}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify(data),
-          }
-        );
+        await runRedisCommand(upstash, [
+          "SET",
+          redisKey,
+          JSON.stringify(data),
+          "EX",
+          UPSTASH_TTL_SECONDS,
+        ]);
       }
     } catch {
       // Fall through to local store fallback
@@ -117,18 +136,11 @@ export async function getSyncedOymasData(
   if (upstash) {
     const redisKey = `oym:sync:${tokenKey}`;
     try {
-      const res = await fetch(`${upstash.url}/get/${encodeURIComponent(redisKey)}`, {
-        method: "GET",
-        headers: { Authorization: `Bearer ${upstash.token}` },
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const json = (await res.json()) as { result?: string | OymasDashboardData | null };
-        if (json.result) {
-          return typeof json.result === "string"
-            ? (JSON.parse(json.result) as OymasDashboardData)
-            : json.result;
-        }
+      const result = await runRedisCommand<string | OymasDashboardData>(upstash, ["GET", redisKey]);
+      if (result) {
+        return typeof result === "string"
+          ? (JSON.parse(result) as OymasDashboardData)
+          : result;
       }
     } catch {
       // Fall back to local store
