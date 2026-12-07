@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Award,
   Bell,
+  Bookmark,
   BookOpen,
   CalendarDays,
   Check,
@@ -178,6 +179,13 @@ function generateSyncToken(): string {
   return `OYM-${pick(4)}-${pick(4)}`;
 }
 
+function buildBookmarkletCode(appOrigin: string, syncToken: string): string {
+  const safeOrigin = appOrigin.replace(/\/+$/, "");
+  const safeToken = syncToken.trim().toUpperCase();
+  const code = `(async()=>{const T='${safeToken}',A='${safeOrigin}';const b=document.createElement('div');b.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#0055A5;color:#fff;padding:10px 16px;border-radius:14px;font:600 13px -apple-system,system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35);max-width:90vw;text-align:center';document.body.appendChild(b);const s=(m,e)=>{b.textContent=m;if(e)b.style.background='#DC2626';};if(!location.hostname.includes('lms2.oymas.edu.do')){s('Abre primero lms2.oymas.edu.do/profile.php',1);setTimeout(()=>b.remove(),4000);return;}s('O&M Mobile: Sincronizando 7 módulos...');try{const o=location.origin,u=location.href,h=document.documentElement.outerHTML,n=x=>new URL(x).pathname.replace(/\\/+$/,''),cp=n(u);const t={profile:o+'/profile.php',asignaturas:o+'/asignaturas.php',assignments:o+'/assignment.php',announcements:o+'/anuncio.php',grades:o+'/universidad/relacion-materias/',finance:o+'/universidad/estado-financiero/',schedule:o+'/universidad/horario-clases/'};const pages={};await Promise.all(Object.entries(t).map(async([k,l])=>{if(n(l)===cp){pages[k]={html:h,url:u};return;}try{const r=await fetch(l,{credentials:'include'});if(r.ok){const x=await r.text();if(x.length>500)pages[k]={html:x,url:r.url||l};}}catch{}}));const res=await fetch(A+'/api/oymas',{method:'POST',headers:{'Content-Type':'application/json','X-Sync-Token':T},body:JSON.stringify({pages,syncToken:T})});const d=await res.json();if(!d.ok)throw new Error(d.message||'Error al sincronizar');s('¡Listo! Abriendo O&M Mobile...');location.href=A+'/?synced=1&token='+encodeURIComponent(T);}catch(e){s('Error: '+(e.message||e),1);setTimeout(()=>b.remove(),6000);}})();`;
+  return `javascript:${code}`;
+}
+
 export default function OymMobilePage() {
   const [darkMode, setDarkMode] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<TabId>("inicio");
@@ -188,6 +196,9 @@ export default function OymMobilePage() {
   const [syncToken, setSyncToken] = useState<string>("");
   const [tokenInput, setTokenInput] = useState<string>("");
   const [copiedToken, setCopiedToken] = useState<boolean>(false);
+  const [copiedBookmarklet, setCopiedBookmarklet] = useState<boolean>(false);
+  const [showBookmarkletModal, setShowBookmarkletModal] = useState<boolean>(false);
+  const [appOrigin, setAppOrigin] = useState<string>("https://oymapp.vercel.app");
   const [showCookieSection, setShowCookieSection] = useState<boolean>(false);
   const [cookieInput, setCookieInput] = useState<string>("");
   const [userAgentInput, setUserAgentInput] = useState<string>("");
@@ -263,10 +274,16 @@ export default function OymMobilePage() {
       setDarkMode(shouldBeDark);
       document.documentElement.classList.toggle("dark", shouldBeDark);
 
-      // Detect native Android Capacitor OymSync plugin
+      // Detect native Android Capacitor runtime & app origin
       const capWin = window as CapacitorWindow;
-      if (typeof capWin.Capacitor?.Plugins?.OymSync?.openLoginAndSync === "function") {
+      if (
+        capWin.Capacitor?.isNativePlatform?.() ||
+        typeof capWin.Capacitor?.Plugins?.OymSync?.openLoginAndSync === "function"
+      ) {
         setHasNativeAndroidSync(true);
+      }
+      if (window.location.origin.startsWith("http")) {
+        setAppOrigin(window.location.origin);
       }
 
       // Register lightweight Service Worker for PWA installability & offline shell
@@ -470,6 +487,21 @@ export default function OymMobilePage() {
     }
   };
 
+  const bookmarkletCode = useMemo(
+    () => buildBookmarkletCode(appOrigin, syncToken || "OYM-DEMO-0001"),
+    [appOrigin, syncToken]
+  );
+
+  const handleCopyBookmarklet = async () => {
+    try {
+      await navigator.clipboard.writeText(bookmarkletCode);
+      setCopiedBookmarklet(true);
+      setTimeout(() => setCopiedBookmarklet(false), 2000);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
+
   const handleDisconnect = () => {
     setData(null);
     setActiveTab("inicio");
@@ -554,41 +586,25 @@ export default function OymMobilePage() {
         </div>
       )}
 
-      {/* Native Android Direct Login (shown inside the Android APK) */}
-      {hasNativeAndroidSync && (
-        <div className="rounded-2xl bg-gradient-to-br from-[#0055A5] to-[#0A84FF] p-4 text-white shadow-md shadow-blue-900/20">
-          <div className="mb-3 flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15">
-              <GraduationCap className="h-5 w-5 text-white" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-white">Iniciar sesión en la O&amp;M</h2>
-              <p className="text-[11px] text-blue-100">
-                Directo en el portal oficial · Sin extensión
-              </p>
-            </div>
+      {/* Mobile 1-Tap Bookmarklet Sync CTA (no PC, no Chrome extension) */}
+      <button
+        type="button"
+        onClick={() => setShowBookmarkletModal(true)}
+        className="group flex w-full items-center justify-between rounded-2xl bg-gradient-to-br from-[#0055A5] to-[#0A84FF] p-4 text-left text-white shadow-md shadow-blue-900/20 transition-all active:scale-[0.99]"
+      >
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
+            <Bookmark className="h-5 w-5 text-white" />
           </div>
-
-          <button
-            type="button"
-            disabled={loadingMode !== null}
-            onClick={() => void handleNativeAndroidLogin()}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-[#0055A5] shadow-sm transition-all active:scale-[0.98] disabled:opacity-60"
-          >
-            {loadingMode === "live" ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Sincronizando 7 módulos...
-              </>
-            ) : (
-              <>
-                <Wifi className="h-4 w-4" />
-                Entrar y Sincronizar ahora
-              </>
-            )}
-          </button>
+          <div>
+            <p className="text-sm font-bold text-white">Sincronizar desde tu celular</p>
+            <p className="text-[11px] text-blue-100">
+              Favorito 1-clic en Safari / Chrome · Sin PC ni extensión
+            </p>
+          </div>
         </div>
-      )}
+        <ChevronRight className="h-4 w-4 shrink-0 text-white/80 transition-transform group-hover:translate-x-0.5" />
+      </button>
 
       {/* Option 1: Multi-user Sync Code (iPhone / PC Pairing) */}
       <div className="rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)] dark:border-white/10 dark:bg-[#1C1C1E]">
@@ -778,6 +794,107 @@ export default function OymMobilePage() {
     </div>
   );
 
+  const renderBookmarkletModal = () =>
+    showBookmarkletModal ? (
+      <div
+        onClick={() => setShowBookmarkletModal(false)}
+        className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-3 backdrop-blur-xs sm:items-center"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="flex max-h-[85dvh] w-full max-w-[420px] flex-col rounded-3xl bg-[#F2F2F7] p-5 shadow-2xl dark:bg-[#141416]"
+        >
+          <div className="mb-3.5 flex items-center justify-between">
+            <div>
+              <h3 className="text-base font-bold text-zinc-900 dark:text-white">
+                Sync en 1 toque (Bookmarklet)
+              </h3>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Para tu código{" "}
+                <span className="font-mono font-semibold text-[#0055A5] dark:text-blue-400">
+                  {syncToken}
+                </span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowBookmarkletModal(false)}
+              aria-label="Cerrar guía bookmarklet"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-200/80 text-zinc-600 dark:bg-white/10 dark:text-zinc-300"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="flex-1 space-y-3 overflow-y-auto pr-0.5 text-xs">
+            <div className="space-y-2 rounded-2xl border border-zinc-200/70 bg-white p-3.5 dark:border-white/10 dark:bg-[#1C1C1E]">
+              <p className="font-semibold text-zinc-900 dark:text-white">
+                Configuración (solo 1 vez · 15 seg)
+              </p>
+              <ol className="list-decimal space-y-1.5 pl-4 text-zinc-600 dark:text-zinc-300">
+                <li>
+                  Pulsa <strong>Copiar Bookmarklet</strong> abajo.
+                </li>
+                <li>
+                  Guarda cualquier página en <strong>Favoritos</strong> de Safari o Chrome y
+                  edítalo: ponle nombre{" "}
+                  <code className="font-mono font-semibold">Sync O&amp;M</code> y pega el código en
+                  el campo <strong>URL</strong>.
+                </li>
+                <li>
+                  Entra normal a <code className="font-mono">inicio.oymas.edu.do</code> en
+                  Safari/Chrome. Al entrar a <code className="font-mono">profile.php</code>, toca
+                  tu favorito <code className="font-mono font-semibold">Sync O&amp;M</code>.
+                </li>
+              </ol>
+            </div>
+
+            <div className="rounded-2xl border border-zinc-200/70 bg-white p-3 dark:border-white/10 dark:bg-[#1C1C1E]">
+              <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                Código del favorito (listo con tu código)
+              </p>
+              <textarea
+                readOnly
+                rows={3}
+                value={bookmarkletCode}
+                onFocus={(e) => e.currentTarget.select()}
+                className="w-full resize-none rounded-xl border border-zinc-200 bg-zinc-50 p-2 font-mono text-[10px] text-zinc-700 dark:border-white/10 dark:bg-black/40 dark:text-zinc-300"
+              />
+            </div>
+          </div>
+
+          <div className="mt-4 space-y-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyBookmarklet()}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0055A5] px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#004486] dark:bg-[#0A84FF] dark:hover:bg-blue-500"
+            >
+              {copiedBookmarklet ? (
+                <>
+                  <Check className="h-4 w-4" />
+                  ¡Bookmarklet copiado!
+                </>
+              ) : (
+                <>
+                  <Copy className="h-4 w-4" />
+                  Copiar Bookmarklet (Sync O&amp;M)
+                </>
+              )}
+            </button>
+            <a
+              href="https://inicio.oymas.edu.do/"
+              target="_blank"
+              rel="noreferrer"
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-xs font-semibold text-zinc-700 dark:border-white/10 dark:bg-[#1C1C1E] dark:text-zinc-200"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Abrir portal O&amp;M (inicio.oymas.edu.do)
+            </a>
+          </div>
+        </div>
+      </div>
+    ) : null;
+
   // Initial Connection Screen
   if (!data) {
     return (
@@ -787,7 +904,7 @@ export default function OymMobilePage() {
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1 text-[11px] font-medium text-zinc-600 shadow-xs dark:bg-[#1C1C1E] dark:text-zinc-300">
               <ShieldCheck className="h-3.5 w-3.5 text-[#0055A5] dark:text-blue-400" />
-              MVP Local · PWA
+              O&amp;M Mobile · PWA
             </span>
             <button
               type="button"
@@ -818,8 +935,9 @@ export default function OymMobilePage() {
 
           {/* Footer version */}
           <p className="text-center text-[11px] text-zinc-400 dark:text-zinc-600">
-            v0.1 Prototipo · Next.js + Cheerio Parser
+            v1.2 · Next.js PWA + Android APK
           </p>
+          {renderBookmarkletModal()}
         </div>
       </div>
     );
@@ -1700,32 +1818,27 @@ export default function OymMobilePage() {
 
               {/* iOS Grouped Settings */}
               <div className="overflow-hidden rounded-2xl border border-zinc-200/70 bg-white divide-y divide-zinc-100 dark:divide-white/10 dark:border-white/10 dark:bg-[#1C1C1E]">
-                {/* Native Android Direct O&M Re-Sync */}
-                {hasNativeAndroidSync && (
-                  <button
-                    type="button"
-                    disabled={loadingMode !== null}
-                    onClick={() => void handleNativeAndroidLogin()}
-                    className="flex w-full items-center justify-between px-4 py-3.5 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-white/5"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0055A5]/15 text-[#0055A5] dark:bg-blue-500/20 dark:text-blue-400">
-                        <RefreshCw
-                          className={`h-4 w-4 ${loadingMode === "live" ? "animate-spin" : ""}`}
-                        />
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold text-zinc-900 dark:text-white">
-                          Sincronizar desde portal O&amp;M
-                        </p>
-                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                          Abrir portal O&amp;M y actualizar tus 7 módulos
-                        </p>
-                      </div>
+                {/* Mobile Bookmarklet Sync */}
+                <button
+                  type="button"
+                  onClick={() => setShowBookmarkletModal(true)}
+                  className="flex w-full items-center justify-between px-4 py-3.5 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-white/5"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0055A5]/15 text-[#0055A5] dark:bg-blue-500/20 dark:text-blue-400">
+                      <Bookmark className="h-4 w-4" />
                     </div>
-                    <ChevronRight className="h-4 w-4 text-zinc-400" />
-                  </button>
-                )}
+                    <div>
+                      <p className="text-sm font-semibold text-zinc-900 dark:text-white">
+                        Sincronizar desde celular (Bookmarklet)
+                      </p>
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        Sin PC ni extensión · Safari iPhone / Chrome Android
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-zinc-400" />
+                </button>
 
                 {/* Theme Switch */}
                 <button
@@ -2048,6 +2161,9 @@ export default function OymMobilePage() {
             })}
           </div>
         </nav>
+
+        {/* Bookmarklet Setup Sheet Modal */}
+        {renderBookmarkletModal()}
 
         {/* Announcements Sheet Modal */}
         {showAnnouncementsModal && (
