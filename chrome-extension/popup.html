@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>O&amp;M Mobile Sync</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        width: 320px;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+        background: #f2f2f7;
+        color: #111827;
+        padding: 16px;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #121214;
+          color: #f4f4f5;
+        }
+        .card {
+          background: #1c1c1e !important;
+          border-color: rgba(255, 255, 255, 0.1) !important;
+        }
+        .muted {
+          color: #a1a1aa !important;
+        }
+        .input {
+          background: #121214 !important;
+          border-color: rgba(255, 255, 255, 0.12) !important;
+          color: #f4f4f5 !important;
+        }
+        .btn-secondary {
+          background: #2c2c2e !important;
+          color: #f4f4f5 !important;
+        }
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      .logo {
+        width: 38px;
+        height: 38px;
+        border-radius: 11px;
+        background: linear-gradient(135deg, #0055a5, #0a84ff);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        font-weight: 700;
+        font-size: 15px;
+        flex-shrink: 0;
+      }
+      .title {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .muted {
+        margin: 2px 0 0;
+        font-size: 11px;
+        color: #6b7280;
+      }
+      .card {
+        background: #ffffff;
+        border: 1px solid rgba(0, 0, 0, 0.08);
+        border-radius: 14px;
+        padding: 12px;
+        margin-bottom: 10px;
+      }
+      .url-pill {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11px;
+        word-break: break-all;
+        margin-top: 6px;
+        opacity: 0.85;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 3px 8px;
+        border-radius: 999px;
+      }
+      .badge-ok {
+        background: rgba(16, 185, 129, 0.14);
+        color: #10b981;
+      }
+      .badge-warn {
+        background: rgba(245, 158, 11, 0.15);
+        color: #d97706;
+      }
+      .field-label {
+        display: block;
+        font-size: 10px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #71717a;
+        margin-bottom: 4px;
+      }
+      .input {
+        width: 100%;
+        border: 1px solid rgba(0, 0, 0, 0.12);
+        border-radius: 10px;
+        padding: 7px 10px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        background: #f9fafb;
+        color: #111827;
+        margin-bottom: 8px;
+      }
+      .input:last-child {
+        margin-bottom: 0;
+      }
+      .btn {
+        width: 100%;
+        border: none;
+        border-radius: 12px;
+        padding: 11px 14px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: opacity 0.15s ease, transform 0.1s ease;
+      }
+      .btn:active {
+        transform: scale(0.98);
+      }
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .btn-primary {
+        background: #0055a5;
+        color: #ffffff;
+      }
+      .btn-secondary {
+        margin-top: 8px;
+        background: #e5e7eb;
+        color: #1f2937;
+      }
+      .status {
+        margin-top: 10px;
+        font-size: 12px;
+        line-height: 1.45;
+        border-radius: 10px;
+        padding: 9px 10px;
+        display: none;
+      }
+      .status.show {
+        display: block;
+      }
+      .status.ok {
+        background: rgba(16, 185, 129, 0.14);
+        color: #059669;
+      }
+      .status.err {
+        background: rgba(239, 68, 68, 0.14);
+        color: #dc2626;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <div class="logo">O&amp;M</div>
+      <div>
+        <h1 class="title">O&amp;M Mobile Sync</h1>
+        <p class="muted">Sincronización privada multiusuario</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div id="tabBadge" class="badge badge-warn">Verificando pestaña...</div>
+      <div id="tabUrl" class="url-pill"></div>
+    </div>
+
+    <div class="card">
+      <label for="syncTokenInput" class="field-label">Tu Código Privado (iPhone / PC)</label>
+      <input id="syncTokenInput" class="input" type="text" placeholder="OYM-XXXX-XXXX" />
+
+      <label for="serverUrlInput" class="field-label">Servidor O&amp;M Mobile</label>
+      <input
+        id="serverUrlInput"
+        class="input"
+        type="url"
+        placeholder="http://localhost:3000"
+      />
+    </div>
+
+    <button id="syncBtn" class="btn btn-primary" disabled>
+      Sincronizar Todo con O&amp;M Mobile
+    </button>
+    <button id="openAppBtn" class="btn btn-secondary">
+      Abrir O&amp;M Mobile
+    </button>
+
+    <div id="statusBox" class="status"></div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

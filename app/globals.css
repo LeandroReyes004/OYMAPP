@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --ios-bg: #f2f2f7;
+    --ios-surface: #ffffff;
+    --ios-border: rgba(60, 60, 67, 0.12);
+    --oym-blue: #0055a5;
+  }
+
+  .dark {
+    color-scheme: dark;
+    --ios-bg: #000000;
+    --ios-surface: #1c1c1e;
+    --ios-border: rgba(255, 255, 255, 0.1);
+    --oym-blue: #3b82f6;
+  }
+
+  html,
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+      "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overscroll-behavior-y: none;
+  }
+}
+
+/* Hide scrollbars cleanly for horizontal iOS pill scrollers */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

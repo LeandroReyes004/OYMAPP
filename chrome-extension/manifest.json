@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "O&M Mobile Sync",
+  "version": "1.1.0",
+  "description": "Sincroniza en 1 clic tus 7 módulos del portal O&M (lms2.oymas.edu.do) hacia tu espacio privado en O&M Mobile.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": [
+    "http://localhost:3000/*",
+    "http://127.0.0.1:3000/*",
+    "https://*.vercel.app/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Sincronizar con O&M Mobile"
+  }
+}
