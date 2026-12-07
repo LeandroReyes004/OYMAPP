@@ -17,6 +17,7 @@ import {
   Code2,
   Copy,
   CreditCard,
+  Download,
   ExternalLink,
   GraduationCap,
   Home,
@@ -43,7 +44,21 @@ import type {
   NavLinkCategory,
   OymasApiResponse,
   OymasDashboardData,
+  OymasSyncPages,
 } from "@/types/oymas";
+
+interface OymSyncNativePlugin {
+  openLoginAndSync: () => Promise<{ pages?: OymasSyncPages }>;
+}
+
+interface CapacitorWindow extends Window {
+  Capacitor?: {
+    isNativePlatform?: () => boolean;
+    Plugins?: {
+      OymSync?: OymSyncNativePlugin;
+    };
+  };
+}
 
 type TabId = "inicio" | "horario" | "notas" | "perfil";
 
@@ -169,6 +184,7 @@ export default function OymMobilePage() {
   const [selectedDay, setSelectedDay] = useState<DayKey>("Lun");
 
   // Connection & session state
+  const [hasNativeAndroidSync, setHasNativeAndroidSync] = useState<boolean>(false);
   const [syncToken, setSyncToken] = useState<string>("");
   const [tokenInput, setTokenInput] = useState<string>("");
   const [copiedToken, setCopiedToken] = useState<boolean>(false);
@@ -246,6 +262,12 @@ export default function OymMobilePage() {
       const shouldBeDark = savedTheme ? savedTheme === "dark" : prefersDark;
       setDarkMode(shouldBeDark);
       document.documentElement.classList.toggle("dark", shouldBeDark);
+
+      // Detect native Android Capacitor OymSync plugin
+      const capWin = window as CapacitorWindow;
+      if (typeof capWin.Capacitor?.Plugins?.OymSync?.openLoginAndSync === "function") {
+        setHasNativeAndroidSync(true);
+      }
 
       // Register lightweight Service Worker for PWA installability & offline shell
       if ("serviceWorker" in navigator) {
@@ -353,6 +375,62 @@ export default function OymMobilePage() {
       setTimeout(() => setCopiedHref(null), 1600);
     } catch {
       // Clipboard API may be unavailable on non-HTTPS origins
+    }
+  };
+
+  const handleNativeAndroidLogin = async () => {
+    const capWin = window as CapacitorWindow;
+    const plugin = capWin.Capacitor?.Plugins?.OymSync;
+    if (!plugin) return;
+
+    setErrorBanner(null);
+    setLoadingMode("live");
+
+    try {
+      const nativeResult = await plugin.openLoginAndSync();
+      if (!nativeResult?.pages || Object.keys(nativeResult.pages).length === 0) {
+        setErrorBanner({
+          reason: "NO_SYNCED_DATA",
+          message: "No se recibieron datos del portal O&M. Intenta iniciar sesión nuevamente.",
+        });
+        return;
+      }
+
+      const res = await fetch("/api/oymas", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(syncToken ? { "X-Sync-Token": syncToken } : {}),
+        },
+        body: JSON.stringify({
+          pages: nativeResult.pages,
+          syncToken,
+        }),
+      });
+
+      const payload = (await res.json()) as OymasApiResponse;
+      if (!payload.ok) {
+        setErrorBanner({
+          reason: payload.reason,
+          message: payload.message,
+          status: payload.status,
+        });
+        return;
+      }
+
+      setData(payload.data);
+      persistLocally(payload.data);
+      setShowConnectModal(false);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/CANCELLED/i.test(msg)) {
+        setErrorBanner({
+          reason: "NATIVE_SYNC_ERROR",
+          message: "No se pudo completar la sincronización desde el portal O&M. Intenta de nuevo.",
+        });
+      }
+    } finally {
+      setLoadingMode(null);
     }
   };
 
@@ -473,6 +551,42 @@ export default function OymMobilePage() {
               </p>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Native Android Direct Login (shown inside the Android APK) */}
+      {hasNativeAndroidSync && (
+        <div className="rounded-2xl bg-gradient-to-br from-[#0055A5] to-[#0A84FF] p-4 text-white shadow-md shadow-blue-900/20">
+          <div className="mb-3 flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15">
+              <GraduationCap className="h-5 w-5 text-white" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-white">Iniciar sesión en la O&amp;M</h2>
+              <p className="text-[11px] text-blue-100">
+                Directo en el portal oficial · Sin extensión
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={loadingMode !== null}
+            onClick={() => void handleNativeAndroidLogin()}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-[#0055A5] shadow-sm transition-all active:scale-[0.98] disabled:opacity-60"
+          >
+            {loadingMode === "live" ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Sincronizando 7 módulos...
+              </>
+            ) : (
+              <>
+                <Wifi className="h-4 w-4" />
+                Entrar y Sincronizar ahora
+              </>
+            )}
+          </button>
         </div>
       )}
 
@@ -631,11 +745,34 @@ export default function OymMobilePage() {
         <ChevronRight className="h-4 w-4 text-zinc-400 transition-transform group-hover:translate-x-0.5" />
       </button>
 
+      {/* Download Android APK Button (shown on Web/Desktop, hidden inside Android APK) */}
+      {!hasNativeAndroidSync && !isModal && (
+        <a
+          href="/downloads/oym-mobile.apk"
+          download="OYM-Mobile.apk"
+          className="group flex w-full items-center justify-between rounded-2xl border border-emerald-500/25 bg-emerald-500/8 p-3.5 text-left transition-all active:scale-[0.99] hover:border-emerald-500/45 dark:bg-emerald-500/10"
+        >
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+              <Download className="h-4 w-4" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-50">
+                Descargar App Android (.apk)
+              </p>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                Login directo O&amp;M sin extensión · 4.3 MB
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="h-4 w-4 text-emerald-600/70 dark:text-emerald-400/70" />
+        </a>
+      )}
+
       {!isModal && (
         <p className="px-2 text-center text-[11px] leading-relaxed text-zinc-400 dark:text-zinc-500">
-          Tu cookie solo se reenvía desde tu servidor local hacia{" "}
-          <span className="font-mono">lms2.oymas.edu.do</span> y nunca se almacena en bases de datos
-          externas.
+          Tus datos académicos se sincronizan de forma privada mediante tu código personal y nunca
+          guardamos tu contraseña de la O&amp;M.
         </p>
       )}
     </div>
@@ -1563,6 +1700,33 @@ export default function OymMobilePage() {
 
               {/* iOS Grouped Settings */}
               <div className="overflow-hidden rounded-2xl border border-zinc-200/70 bg-white divide-y divide-zinc-100 dark:divide-white/10 dark:border-white/10 dark:bg-[#1C1C1E]">
+                {/* Native Android Direct O&M Re-Sync */}
+                {hasNativeAndroidSync && (
+                  <button
+                    type="button"
+                    disabled={loadingMode !== null}
+                    onClick={() => void handleNativeAndroidLogin()}
+                    className="flex w-full items-center justify-between px-4 py-3.5 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-white/5"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0055A5]/15 text-[#0055A5] dark:bg-blue-500/20 dark:text-blue-400">
+                        <RefreshCw
+                          className={`h-4 w-4 ${loadingMode === "live" ? "animate-spin" : ""}`}
+                        />
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-zinc-900 dark:text-white">
+                          Sincronizar desde portal O&amp;M
+                        </p>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Abrir portal O&amp;M y actualizar tus 7 módulos
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-zinc-400" />
+                  </button>
+                )}
+
                 {/* Theme Switch */}
                 <button
                   type="button"
@@ -1679,6 +1843,30 @@ export default function OymMobilePage() {
                     }`}
                   />
                 </button>
+
+                {/* Download Android APK inside Profile */}
+                {!hasNativeAndroidSync && (
+                  <a
+                    href="/downloads/oym-mobile.apk"
+                    download="OYM-Mobile.apk"
+                    className="flex w-full items-center justify-between px-4 py-3.5 text-left transition-colors hover:bg-zinc-50 dark:hover:bg-white/5"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-600 dark:text-emerald-400">
+                        <Download className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-medium text-zinc-900 dark:text-white">
+                          Descargar App Android (.apk)
+                        </p>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Login directo O&amp;M sin extensión · 4.3 MB
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-zinc-400" />
+                  </a>
+                )}
 
                 {/* Open original portal */}
                 <a

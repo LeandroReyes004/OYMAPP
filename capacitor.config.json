@@ -1,7 +1,7 @@
 {
-  "appId": "do.edu.oymas.mobile",
+  "appId": "com.oymas.mobile",
   "appName": "O&M Mobile",
-  "webDir": "out",
+  "webDir": "mobile-web",
   "server": {
     "url": "https://oymapp.vercel.app",
     "cleartext": true
