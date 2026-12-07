@@ -195,6 +195,23 @@ export function getMockOymasData(): OymasDashboardData {
         status: "aprobada",
       },
     ],
+    conferences: [
+      {
+        id: "demo-conf-1",
+        title: "Tema VIII: Internet de las Cosas y Auditoría",
+        courseName: "Seguridad Informática y Auditoría",
+        courseCode: "ISC-418",
+        professor: "Ing. Patricia Guzmán",
+        section: "0805",
+        dateRaw: "07-12-2026",
+        timeRaw: "19:30",
+        timeFormatted: "7:30 PM",
+        duration: "1 hora(s)",
+        joinUrl: "https://lms2.oymas.edu.do/conferencia/",
+        status: "hoy",
+        countdownLabel: "Hoy · 7:30 PM",
+      },
+    ],
     announcements: [
       {
         id: "demo-ann-1",

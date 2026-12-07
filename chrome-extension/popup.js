@@ -79,7 +79,7 @@ syncBtn.addEventListener("click", async () => {
   const appUrl = `${serverUrl}/?synced=1&token=${encodeURIComponent(token)}`;
 
   syncBtn.disabled = true;
-  syncBtn.textContent = "Sincronizando 7 módulos...";
+  syncBtn.textContent = "Sincronizando 8 módulos...";
   statusBox.className = "status";
 
   try {
@@ -94,6 +94,7 @@ syncBtn.addEventListener("click", async () => {
           profile: `${origin}/profile.php`,
           asignaturas: `${origin}/asignaturas.php`,
           assignments: `${origin}/assignment.php`,
+          conferences: `${origin}/conferencia/`,
           announcements: `${origin}/anuncio.php`,
           grades: `${origin}/universidad/relacion-materias/`,
           finance: `${origin}/universidad/estado-financiero/`,

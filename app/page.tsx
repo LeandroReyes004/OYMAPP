@@ -35,6 +35,7 @@ import {
   Terminal,
   User,
   UserCog,
+  Video,
   Wifi,
   WifiOff,
   X,
@@ -174,7 +175,7 @@ const SYNC_TOKEN_KEY = "oym_sync_token_v1";
 
 function buildBookmarkletCode(appOrigin: string): string {
   const safeOrigin = appOrigin.replace(/\/+$/, "");
-  const code = `(async()=>{const A='${safeOrigin}';const b=document.createElement('div');b.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#0055A5;color:#fff;padding:10px 16px;border-radius:14px;font:600 13px -apple-system,system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35);max-width:90vw;text-align:center';document.body.appendChild(b);const s=(m,e)=>{b.textContent=m;if(e)b.style.background='#DC2626';};if(!location.hostname.includes('lms2.oymas.edu.do')){s('Abre primero lms2.oymas.edu.do/profile.php',1);setTimeout(()=>b.remove(),4000);return;}s('O&M Mobile: Sincronizando 7 módulos...');try{const o=location.origin,u=location.href,h=document.documentElement.outerHTML,n=x=>new URL(x).pathname.replace(/\\/+$/,''),cp=n(u);const t={profile:o+'/profile.php',asignaturas:o+'/asignaturas.php',assignments:o+'/assignment.php',announcements:o+'/anuncio.php',grades:o+'/universidad/relacion-materias/',finance:o+'/universidad/estado-financiero/',schedule:o+'/universidad/horario-clases/'};const pages={};await Promise.all(Object.entries(t).map(async([k,l])=>{if(n(l)===cp){pages[k]={html:h,url:u};return;}try{const r=await fetch(l,{credentials:'include'});if(r.ok){const x=await r.text();if(x.length>500)pages[k]={html:x,url:r.url||l};}}catch{}}));const res=await fetch(A+'/api/oymas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pages})});const d=await res.json();if(!d.ok)throw new Error(d.message||'Error al sincronizar');const id=d.syncId||d.data?.student?.matricula||'';s('¡Listo! Abriendo O&M Mobile...');location.href=A+'/?synced=1&token='+encodeURIComponent(id);}catch(e){s('Error: '+(e.message||e),1);setTimeout(()=>b.remove(),6000);}})();`;
+  const code = `(async()=>{const A='${safeOrigin}';const b=document.createElement('div');b.style.cssText='position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#0055A5;color:#fff;padding:10px 16px;border-radius:14px;font:600 13px -apple-system,system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35);max-width:90vw;text-align:center';document.body.appendChild(b);const s=(m,e)=>{b.textContent=m;if(e)b.style.background='#DC2626';};if(!location.hostname.includes('lms2.oymas.edu.do')){s('Abre primero lms2.oymas.edu.do/profile.php',1);setTimeout(()=>b.remove(),4000);return;}s('O&M Mobile: Sincronizando 8 módulos...');try{const o=location.origin,u=location.href,h=document.documentElement.outerHTML,n=x=>new URL(x).pathname.replace(/\\/+$/,''),cp=n(u);const t={profile:o+'/profile.php',asignaturas:o+'/asignaturas.php',assignments:o+'/assignment.php',conferences:o+'/conferencia/',announcements:o+'/anuncio.php',grades:o+'/universidad/relacion-materias/',finance:o+'/universidad/estado-financiero/',schedule:o+'/universidad/horario-clases/'};const pages={};await Promise.all(Object.entries(t).map(async([k,l])=>{if(n(l)===cp){pages[k]={html:h,url:u};return;}try{const r=await fetch(l,{credentials:'include'});if(r.ok){const x=await r.text();if(x.length>500)pages[k]={html:x,url:r.url||l};}}catch{}}));const res=await fetch(A+'/api/oymas',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pages})});const d=await res.json();if(!d.ok)throw new Error(d.message||'Error al sincronizar');const id=d.syncId||d.data?.student?.matricula||'';s('¡Listo! Abriendo O&M Mobile...');location.href=A+'/?synced=1&token='+encodeURIComponent(id);}catch(e){s('Error: '+(e.message||e),1);setTimeout(()=>b.remove(),6000);}})();`;
   return `javascript:${code}`;
 }
 
@@ -198,6 +199,7 @@ export default function OymMobilePage() {
   const [showConnectModal, setShowConnectModal] = useState<boolean>(false);
   const [showFinanceModal, setShowFinanceModal] = useState<boolean>(false);
   const [showAnnouncementsModal, setShowAnnouncementsModal] = useState<boolean>(false);
+  const [showConferencesModal, setShowConferencesModal] = useState<boolean>(false);
   const [selectedCourse, setSelectedCourse] = useState<CourseItem | null>(null);
   const [selectedGradePeriod, setSelectedGradePeriod] = useState<string>("Recientes");
   const gradePillsRef = useRef<HTMLDivElement | null>(null);
@@ -993,6 +995,23 @@ export default function OymMobilePage() {
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
+                onClick={() => setShowConferencesModal(true)}
+                aria-label="Ver videoconferencias"
+                className="relative flex h-9 w-9 items-center justify-center rounded-full bg-white text-zinc-600 shadow-xs transition-all active:scale-95 hover:text-zinc-900 dark:bg-[#1C1C1E] dark:text-zinc-300 dark:hover:text-white"
+              >
+                <Video className="h-4 w-4" />
+                {data.conferences && data.conferences.length > 0 && (
+                  <span
+                    className={`absolute right-1.5 top-1.5 h-2 w-2 rounded-full ring-2 ring-white dark:ring-[#1C1C1E] ${
+                      data.conferences.some((c) => c.status === "hoy")
+                        ? "animate-pulse bg-emerald-500"
+                        : "bg-[#0A84FF]"
+                    }`}
+                  />
+                )}
+              </button>
+              <button
+                type="button"
                 onClick={() => setShowAnnouncementsModal(true)}
                 aria-label="Ver anuncios"
                 className="relative flex h-9 w-9 items-center justify-center rounded-full bg-white text-zinc-600 shadow-xs transition-all active:scale-95 hover:text-zinc-900 dark:bg-[#1C1C1E] dark:text-zinc-300 dark:hover:text-white"
@@ -1214,6 +1233,8 @@ export default function OymMobilePage() {
                       const style = ACCENT_STYLES[course.accent];
                       const courseAssignments = course.assignments ?? [];
                       const nextAsg = courseAssignments[0];
+                      const courseConferences = course.conferences ?? [];
+                      const nextConf = courseConferences[0];
                       return (
                         <button
                           key={course.id}
@@ -1278,6 +1299,25 @@ export default function OymMobilePage() {
                               )}
                             </div>
                           </div>
+
+                          {/* Conference Alert Strip inside Course Card */}
+                          {nextConf && (
+                            <div
+                              className={`mt-2.5 flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-[11px] ${
+                                nextConf.status === "hoy"
+                                  ? "bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                                  : "bg-blue-500/10 text-[#0055A5] dark:bg-blue-500/15 dark:text-blue-300"
+                              }`}
+                            >
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                <Video className="h-3.5 w-3.5 shrink-0" />
+                                <span className="truncate font-medium">{nextConf.title}</span>
+                              </span>
+                              <span className="shrink-0 font-semibold">
+                                {nextConf.countdownLabel}
+                              </span>
+                            </div>
+                          )}
 
                           {/* Assignment Alert Strip inside Course Card */}
                           {nextAsg && (
@@ -2161,6 +2201,124 @@ export default function OymMobilePage() {
         {/* Bookmarklet Setup Sheet Modal */}
         {renderBookmarkletModal()}
 
+        {/* Conferences / Meetings Sheet Modal */}
+        {showConferencesModal && (
+          <div
+            onClick={() => setShowConferencesModal(false)}
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 p-3 backdrop-blur-xs sm:items-center"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[84dvh] w-full max-w-[420px] flex-col rounded-3xl bg-[#F2F2F7] p-5 shadow-2xl dark:bg-[#141416]"
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-zinc-900 dark:text-white">
+                    Videoconferencias
+                  </h3>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    Reuniones y encuentros virtuales programados
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowConferencesModal(false)}
+                  aria-label="Cerrar videoconferencias"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-zinc-200/80 text-zinc-600 dark:bg-white/10 dark:text-zinc-300"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 space-y-3 overflow-y-auto pr-0.5">
+                {data.conferences && data.conferences.length > 0 ? (
+                  data.conferences.map((conf) => (
+                    <div
+                      key={conf.id}
+                      className="rounded-2xl border border-zinc-200/70 bg-white p-4 shadow-xs dark:border-white/10 dark:bg-[#1C1C1E]"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="truncate text-[11px] font-semibold text-[#0055A5] dark:text-blue-400">
+                          {conf.courseName}
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            conf.status === "hoy"
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : conf.status === "proxima"
+                                ? "bg-blue-500/12 text-blue-700 dark:text-blue-300"
+                                : "bg-zinc-200 text-zinc-600 dark:bg-white/10 dark:text-zinc-300"
+                          }`}
+                        >
+                          {conf.countdownLabel}
+                        </span>
+                      </div>
+
+                      <h4 className="mt-1 text-sm font-bold leading-snug text-zinc-900 dark:text-white">
+                        {conf.title}
+                      </h4>
+
+                      <div className="mt-2 space-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                        {conf.professor && (
+                          <p className="flex items-center gap-1.5 truncate">
+                            <User className="h-3 w-3 shrink-0" />
+                            <span className="truncate">
+                              {conf.professor}
+                              {conf.section ? ` · Sec. ${conf.section}` : ""}
+                            </span>
+                          </p>
+                        )}
+                        <p className="flex items-center gap-1.5 font-mono">
+                          <Clock className="h-3 w-3 shrink-0" />
+                          <span>
+                            {conf.dateRaw}
+                            {conf.timeFormatted ? ` · ${conf.timeFormatted}` : ""}
+                            {conf.duration ? ` · ${conf.duration}` : ""}
+                          </span>
+                        </p>
+                      </div>
+
+                      <a
+                        href={conf.joinUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-bold text-white transition-all active:scale-[0.98] ${
+                          conf.status === "hoy"
+                            ? "bg-emerald-600 hover:bg-emerald-700"
+                            : "bg-[#0055A5] hover:bg-[#004486] dark:bg-[#0A84FF] dark:hover:bg-blue-500"
+                        }`}
+                      >
+                        <Video className="h-3.5 w-3.5" />
+                        Ir a la conferencia
+                      </a>
+                    </div>
+                  ))
+                ) : (
+                  <div className="rounded-2xl border border-zinc-200/70 bg-white p-6 text-center dark:border-white/10 dark:bg-[#1C1C1E]">
+                    <Video className="mx-auto h-7 w-7 text-zinc-300 dark:text-zinc-600" />
+                    <p className="mt-2 text-sm font-semibold text-zinc-700 dark:text-zinc-200">
+                      Sin videoconferencias programadas
+                    </p>
+                    <p className="mt-1 text-xs text-zinc-400">
+                      Sincroniza con tu favorito Sync O&amp;M para consultar /conferencia/.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <a
+                href="https://lms2.oymas.edu.do/conferencia/"
+                target="_blank"
+                rel="noreferrer"
+                className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2.5 text-xs font-semibold text-zinc-700 dark:border-white/10 dark:bg-[#1C1C1E] dark:text-zinc-200"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Abrir Videoconferencias en O&amp;M+
+              </a>
+            </div>
+          </div>
+        )}
+
         {/* Announcements Sheet Modal */}
         {showAnnouncementsModal && (
           <div
@@ -2279,16 +2437,66 @@ export default function OymMobilePage() {
                 </button>
               </div>
 
-              <div className="mb-2 flex items-center justify-between px-1">
-                <span className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                  Asignaciones
-                </span>
-                <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                  {selectedCourse.assignments?.length ?? 0} registradas
-                </span>
-              </div>
+              <div className="flex-1 space-y-3 overflow-y-auto pr-0.5">
+                {/* Course Conferences (with 1-tap Join button) */}
+                {selectedCourse.conferences && selectedCourse.conferences.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                        Videoconferencias
+                      </span>
+                      <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                        {selectedCourse.conferences.length} programada(s)
+                      </span>
+                    </div>
+                    {selectedCourse.conferences.map((conf) => (
+                      <div
+                        key={conf.id}
+                        className="rounded-2xl border border-emerald-500/25 bg-white p-3.5 dark:bg-[#1C1C1E]"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <h4 className="text-sm font-semibold leading-snug text-zinc-900 dark:text-white">
+                            {conf.title}
+                          </h4>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              conf.status === "hoy"
+                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                : "bg-blue-500/12 text-blue-700 dark:text-blue-300"
+                            }`}
+                          >
+                            {conf.countdownLabel}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 flex items-center gap-1 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                          <Clock className="h-3 w-3" />
+                          {conf.dateRaw}
+                          {conf.timeFormatted ? ` · ${conf.timeFormatted}` : ""}
+                          {conf.duration ? ` · ${conf.duration}` : ""}
+                        </p>
+                        <a
+                          href={conf.joinUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                        >
+                          <Video className="h-3.5 w-3.5" />
+                          Ir a la conferencia
+                        </a>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
-              <div className="flex-1 space-y-2.5 overflow-y-auto pr-0.5">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                    Asignaciones
+                  </span>
+                  <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                    {selectedCourse.assignments?.length ?? 0} registradas
+                  </span>
+                </div>
+
                 {selectedCourse.assignments && selectedCourse.assignments.length > 0 ? (
                   selectedCourse.assignments.map((asg) => (
                     <div

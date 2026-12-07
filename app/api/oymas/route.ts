@@ -6,6 +6,7 @@ import type {
   AcademicSummary,
   AnnouncementItem,
   AssignmentItem,
+  ConferenceItem,
   CourseItem,
   DayKey,
   FinancialItem,
@@ -1366,6 +1367,217 @@ function attachAssignmentsToCourses(
   return { courses: clonedCourses, assignments: enrichedAssignments };
 }
 
+function format24hTo12h(timeRaw: string): string {
+  const m = timeRaw.trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return timeRaw;
+  const h24 = Number.parseInt(m[1], 10);
+  const min = m[2];
+  const suffix = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${min} ${suffix}`;
+}
+
+function parseConferenceDate(
+  dateRaw: string,
+  timeFormatted: string
+): {
+  dateIso?: string;
+  status: ConferenceItem["status"];
+  countdownLabel: string;
+} {
+  const m = dateRaw.trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (!m) {
+    return {
+      status: "sin_fecha",
+      countdownLabel: [dateRaw, timeFormatted].filter(Boolean).join(" · ") || "Programada",
+    };
+  }
+
+  // /conferencia/ explicitly uses (día/mes/año): e.g. 07-12-2026 = Dec 7, 2026
+  let day = Number.parseInt(m[1], 10);
+  let month = Number.parseInt(m[2], 10);
+  const year = Number.parseInt(m[3], 10);
+  if (month > 12 && day <= 12) {
+    const tmp = day;
+    day = month;
+    month = tmp;
+  }
+
+  const confDate = new Date(year, month - 1, day);
+  if (Number.isNaN(confDate.getTime())) {
+    return { status: "sin_fecha", countdownLabel: dateRaw };
+  }
+
+  const now = new Date();
+  const todayMid = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const confMid = new Date(confDate.getFullYear(), confDate.getMonth(), confDate.getDate());
+  const diffDays = Math.round((confMid.getTime() - todayMid.getTime()) / (1000 * 60 * 60 * 24));
+  const dateIso = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const suffix = timeFormatted ? ` · ${timeFormatted}` : "";
+
+  if (diffDays === 0) return { dateIso, status: "hoy", countdownLabel: `Hoy${suffix}` };
+  if (diffDays === 1) return { dateIso, status: "proxima", countdownLabel: `Mañana${suffix}` };
+  if (diffDays > 1) return { dateIso, status: "proxima", countdownLabel: `En ${diffDays} días${suffix}` };
+  if (diffDays === -1) return { dateIso, status: "pasada", countdownLabel: `Ayer${suffix}` };
+  return { dateIso, status: "pasada", countdownLabel: `Hace ${Math.abs(diffDays)} días` };
+}
+
+function parseConferencesPageHtml(
+  html: string,
+  baseUrl: string = "https://lms2.oymas.edu.do/conferencia/"
+): {
+  conferences: ConferenceItem[];
+  detected: Record<string, string>;
+} {
+  const $ = cheerio.load(html);
+  const detected: Record<string, string> = {};
+  const conferences: ConferenceItem[] = [];
+  const seen = new Set<string>();
+
+  const joinLinks = $("a[href]").filter((_, el) =>
+    /ir a la conferencia|unirse|entrar a la conferencia|videoconferencia/i.test(
+      normalizeWhitespace($(el).text())
+    )
+  );
+
+  joinLinks.each((idx, anchor) => {
+    const rawHref = ($(anchor).attr("href") ?? "").trim();
+    if (!rawHref || rawHref === "#" || rawHref.startsWith("javascript:")) return;
+
+    let joinUrl = rawHref;
+    try {
+      joinUrl = new URL(rawHref, baseUrl).toString();
+    } catch {
+      // keep rawHref
+    }
+
+    // Walk up to the enclosing .card container containing Profesor / Asignatura / Fecha del encuentro
+    let container = $(anchor).closest(".card");
+    if (!container.length) {
+      container = $(anchor).parent();
+      for (let depth = 0; depth < 5; depth++) {
+        const t = normalizeWhitespace(container.text());
+        if (/fecha del encuentro|hora programada|profesor\s*:/i.test(t)) break;
+        if (container.parent().length) container = container.parent();
+      }
+    }
+
+    const cardText = normalizeWhitespace(container.text());
+    const headerText = normalizeWhitespace(
+      container.find(".card-header, .bg-primary, h3, h4").first().text()
+    );
+
+    const profMatch = cardText.match(
+      /Profesor\s*:\s*(.+?)(?=Asignatura\s*:|Secci[oó]n\s*:|\d{1,2}[/-]\d{1,2}[/-]\d{4}|$)/i
+    );
+    const courseMatch = cardText.match(
+      /Asignatura\s*:\s*(.+?)(?=Secci[oó]n\s*:|\d{1,2}[/-]\d{1,2}[/-]\d{4}|Fecha|$)/i
+    );
+    const secMatch = cardText.match(
+      /Secci[oó]n\s*:\s*(?:SECCI[OÓ]N\s*)?([A-Z0-9-]+)/i
+    );
+    const dateMatch = cardText.match(/(\d{1,2}[/-]\d{1,2}[/-]\d{4})\s*Fecha del encuentro/i) ||
+      cardText.match(/\b(\d{1,2}[/-]\d{1,2}[/-]\d{4})\b/);
+    const timeMatch = cardText.match(/(\d{1,2}:\d{2})\s*Hora programada/i) ||
+      cardText.match(/\b(\d{1,2}:\d{2})\b/);
+    const durMatch = cardText.match(/(\d+\s*hora\(s\)|\d+\s*(?:horas?|min(?:utos)?))\s*Duraci[oó]n/i) ||
+      cardText.match(/(\d+\s*hora\(s\))/i);
+
+    const courseNameRaw =
+      (courseMatch?.[1] ? normalizeWhitespace(courseMatch[1]) : "") ||
+      (headerText && !/^videoconferencia$/i.test(headerText) ? headerText : "Videoconferencia");
+    const courseName = toCleanName(courseNameRaw);
+    const professor = profMatch?.[1] ? toCleanName(profMatch[1]) : undefined;
+    const section = secMatch?.[1] ? normalizeWhitespace(secMatch[1]) : undefined;
+
+    // Extract meeting title inside .card-body (first heading/text before "Profesor:")
+    const bodyEl = container.find(".card-body").first();
+    const bodyText = normalizeWhitespace(bodyEl.length ? bodyEl.text() : cardText);
+    const titleBeforeProf = normalizeWhitespace(bodyText.split(/Profesor\s*:/i)[0]);
+    const bodyHeading = normalizeWhitespace(
+      (bodyEl.length ? bodyEl : container).find("h4, h5, h6, .card-title, strong, p").first().text()
+    );
+    const rawTitle =
+      (titleBeforeProf && titleBeforeProf.length >= 3 && titleBeforeProf.length <= 160
+        ? titleBeforeProf
+        : bodyHeading) || courseName;
+    const title = toCleanName(rawTitle);
+
+    const dateRaw = dateMatch?.[1] ?? "";
+    const timeRaw = timeMatch?.[1] ?? "";
+    const timeFormatted = timeRaw ? format24hTo12h(timeRaw) : "";
+    const duration = durMatch?.[1] ? normalizeWhitespace(durMatch[1]) : undefined;
+
+    const dedupeKey = `${normalizeForMatch(title)}-${dateRaw}-${timeRaw}-${joinUrl}`;
+    if (seen.has(dedupeKey)) return;
+    seen.add(dedupeKey);
+
+    const parsedDate = parseConferenceDate(dateRaw, timeFormatted);
+
+    conferences.push({
+      id: `conf-${idx + 1}`,
+      title,
+      courseName,
+      professor,
+      section,
+      dateRaw,
+      dateIso: parsedDate.dateIso,
+      timeRaw,
+      timeFormatted,
+      duration,
+      joinUrl,
+      status: parsedDate.status,
+      countdownLabel: parsedDate.countdownLabel,
+    });
+  });
+
+  // Sort today first, then upcoming (soonest first), then past
+  const order: Record<ConferenceItem["status"], number> = {
+    hoy: 0,
+    proxima: 1,
+    sin_fecha: 2,
+    pasada: 3,
+  };
+  conferences.sort((a, b) => {
+    if (order[a.status] !== order[b.status]) return order[a.status] - order[b.status];
+    return `${a.dateIso ?? ""} ${a.timeRaw}`.localeCompare(`${b.dateIso ?? ""} ${b.timeRaw}`);
+  });
+
+  detected["Videoconferencias"] = String(conferences.length);
+  return { conferences, detected };
+}
+
+function attachConferencesToCourses(
+  courses: CourseItem[],
+  conferences: ConferenceItem[]
+): { courses: CourseItem[]; conferences: ConferenceItem[] } {
+  const clonedCourses = courses.map((c) => ({ ...c, conferences: [] as ConferenceItem[] }));
+
+  const enrichedConferences = conferences.map((conf) => {
+    const targetName = normalizeForMatch(conf.courseName);
+    const targetProf = conf.professor ? normalizeForMatch(conf.professor) : "";
+    const targetSec = conf.section ? normalizeForMatch(conf.section) : "";
+
+    const matchedCourse = clonedCourses.find((c) => {
+      const cName = normalizeForMatch(c.name);
+      if (targetName && (cName.includes(targetName) || targetName.includes(cName))) return true;
+      if (targetProf && normalizeForMatch(c.professor).includes(targetProf)) return true;
+      if (targetSec && normalizeForMatch(c.section).includes(targetSec)) return true;
+      return false;
+    });
+
+    if (matchedCourse) {
+      const linked: ConferenceItem = { ...conf, courseCode: matchedCourse.code };
+      matchedCourse.conferences.push(linked);
+      return linked;
+    }
+
+    return conf;
+  });
+
+  return { courses: clonedCourses, conferences: enrichedConferences };
+}
+
 export async function OPTIONS(request: NextRequest): Promise<NextResponse> {
   return new NextResponse(null, {
     status: 204,
@@ -1431,7 +1643,16 @@ export async function POST(request: NextRequest): Promise<NextResponse<OymasApiR
   // Modo Sincronización Completa Multipágina desde Extensión de Chrome
   if (body.pages && typeof body.pages === "object") {
     const previous = await getSyncedOymasData(syncToken);
-    const { profile, asignaturas, assignments, announcements, grades, finance, schedule } = body.pages;
+    const {
+      profile,
+      asignaturas,
+      assignments,
+      conferences,
+      announcements,
+      grades,
+      finance,
+      schedule,
+    } = body.pages;
     const syncedPages: string[] = [];
 
     let base: OymasDashboardData =
@@ -1498,6 +1719,19 @@ export async function POST(request: NextRequest): Promise<NextResponse<OymasApiR
       };
       Object.assign(extraDetected, parsedAsg.detected);
       syncedPages.push("assignment.php");
+    }
+
+    // Parse and attach conferences from /conferencia/
+    if (conferences?.html) {
+      const parsedConf = parseConferencesPageHtml(conferences.html, conferences.url);
+      const linkedConf = attachConferencesToCourses(base.courses, parsedConf.conferences);
+      base = {
+        ...base,
+        courses: linkedConf.courses,
+        conferences: linkedConf.conferences,
+      };
+      Object.assign(extraDetected, parsedConf.detected);
+      syncedPages.push("conferencia");
     }
 
     if (announcements?.html) {

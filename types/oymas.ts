@@ -86,6 +86,23 @@ export interface AssignmentItem {
   courseUrl?: string;
 }
 
+export interface ConferenceItem {
+  id: string;
+  title: string;
+  courseName: string;
+  courseCode?: string;
+  professor?: string;
+  section?: string;
+  dateRaw: string;
+  dateIso?: string;
+  timeRaw: string;
+  timeFormatted: string;
+  duration?: string;
+  joinUrl: string;
+  status: "hoy" | "proxima" | "pasada" | "sin_fecha";
+  countdownLabel: string;
+}
+
 export interface CourseItem {
   id: string;
   code: string;
@@ -103,6 +120,7 @@ export interface CourseItem {
   attendancePct?: number;
   courseUrl?: string;
   assignments?: AssignmentItem[];
+  conferences?: ConferenceItem[];
 }
 
 export interface GradeItem {
@@ -156,6 +174,7 @@ export interface OymasDashboardData {
   nextClass: NextClassInfo | null;
   courses: CourseItem[];
   assignments?: AssignmentItem[];
+  conferences?: ConferenceItem[];
   announcements?: AnnouncementItem[];
   pendingCourses?: PendingCourseItem[];
   grades: GradeItem[];
@@ -167,6 +186,7 @@ export interface OymasSyncPages {
   profile?: { html: string; url: string };
   asignaturas?: { html: string; url: string };
   assignments?: { html: string; url: string };
+  conferences?: { html: string; url: string };
   announcements?: { html: string; url: string };
   grades?: { html: string; url: string };
   finance?: { html: string; url: string };
