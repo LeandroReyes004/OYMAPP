@@ -1073,43 +1073,32 @@ export default function OymMobilePage() {
                   </div>
                 </section>
               ) : (
-                <section className="rounded-2xl bg-gradient-to-br from-[#0055A5] to-[#0A84FF] p-4 text-white shadow-md shadow-blue-900/15">
+                <section className="rounded-2xl bg-gradient-to-br from-[#0055A5] via-[#0062BD] to-[#0A84FF] p-4 text-white shadow-md shadow-blue-900/15">
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold">
-                      <Wifi className="h-3 w-3" />
-                      {data.debug.syncedPages && data.debug.syncedPages.length > 1
-                        ? `En vivo · ${data.debug.syncedPages.length} módulos`
-                        : "Sesión Live · profile.php"}
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold backdrop-blur-sm">
+                      <GraduationCap className="h-3.5 w-3.5" />
+                      Estudiante Activo
                     </span>
-                    <span className="font-mono text-[11px] text-blue-100">
+                    <span className="rounded-full bg-black/20 px-2.5 py-0.5 font-mono text-[11px] font-medium text-blue-50">
                       {data.academic.lastLevel
                         ? `Nivel ${data.academic.lastLevel}`
-                        : `HTTP ${data.debug.httpStatus}`}
+                        : data.student.matricula}
                     </span>
                   </div>
-                  <h2 className="mt-2.5 text-base font-bold">{data.student.fullName}</h2>
-                  <p className="mt-0.5 text-xs text-blue-100">{data.student.career}</p>
-                  {data.debug.syncedPages && data.debug.syncedPages.length > 1 ? (
-                    <div className="mt-3 flex flex-wrap gap-1.5">
-                      {data.debug.syncedPages.map((page) => (
-                        <span
-                          key={page}
-                          className="rounded-md bg-white/15 px-2 py-0.5 font-mono text-[10px] font-medium text-white"
-                        >
-                          {page}
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="mt-3 text-[11px] leading-relaxed text-blue-50/90">
-                      Se detectaron{" "}
-                      <strong className="font-semibold text-white">
-                        {data.debug.phpLinksCount} enlaces .php
-                      </strong>{" "}
-                      en el menú del portal. Usa la extensión para sincronizar también Notas, Pagos
-                      y Horario en 1 clic.
-                    </p>
-                  )}
+                  <h2 className="mt-3 text-lg font-bold leading-snug">{data.student.fullName}</h2>
+                  <p className="mt-0.5 text-xs font-medium text-blue-100">{data.student.career}</p>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/12 px-3 py-2 text-[11px] text-blue-50 backdrop-blur-sm">
+                    <span className="font-medium">
+                      {data.courses.length > 0
+                        ? `${data.courses.length} materias activas · ${totalCredits} cr`
+                        : data.student.term}
+                    </span>
+                    {data.academic.creditsCompleted > 0 && (
+                      <span className="font-mono font-semibold text-white">
+                        {data.academic.creditsCompleted}/{data.academic.creditsTotal} cr
+                      </span>
+                    )}
+                  </div>
                 </section>
               )}
 

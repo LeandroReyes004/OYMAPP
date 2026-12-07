@@ -175,6 +175,34 @@ function categorizeLink(text: string, href: string): NavLinkCategory {
   return "otro";
 }
 
+function inferCareerFromMatricula(matricula: string): string | undefined {
+  const match = matricula.trim().toLowerCase().match(/^\d{2}-([a-z]{3,5})-\d-\d{3,4}$/);
+  if (!match) return undefined;
+  const code = match[1];
+
+  // Official Dominican O&M matrícula career prefixes (e.g. sisn/eism -> Ingeniería en Sistemas)
+  if (/^(sis|eism|ism|sisc|isw)/.test(code)) return "Ingeniería en Sistemas y Computación";
+  if (/^(sof|esof)/.test(code)) return "Ingeniería de Software";
+  if (/^(ind|eind|einm)/.test(code)) return "Ingeniería Industrial";
+  if (/^(civ|eciv|ecim)/.test(code)) return "Ingeniería Civil";
+  if (/^(ele|eele)/.test(code)) return "Ingeniería Electrónica";
+  if (/^(arq|earq)/.test(code)) return "Arquitectura";
+  if (/^(der|eder|ld)/.test(code)) return "Licenciatura en Derecho";
+  if (/^(con|ctr|econ|cnt)/.test(code)) return "Licenciatura en Contabilidad";
+  if (/^(adm|eadm)/.test(code)) return "Administración de Empresas";
+  if (/^(tur|etur|hot)/.test(code)) return "Administración de Empresas Turísticas";
+  if (/^(mer|mkt|emer)/.test(code)) return "Licenciatura en Mercadotecnia";
+  if (/^(psi|epsi)/.test(code)) return "Licenciatura en Psicología";
+  if (/^(edu|eedu)/.test(code)) return "Licenciatura en Educación";
+  if (/^(com|ecom)/.test(code)) return "Comunicación Social";
+  if (/^(dis|dig|graf)/.test(code)) return "Diseño Gráfico";
+  if (/^(med|emed)/.test(code)) return "Doctor en Medicina";
+  if (/^(enf|eenf)/.test(code)) return "Licenciatura en Enfermería";
+  if (/^(odo|eodo)/.test(code)) return "Odontología";
+
+  return undefined;
+}
+
 function getInitials(fullName: string): string {
   const parts = fullName
     .split(/\s+/)
@@ -520,13 +548,14 @@ function parseProfileHtml(
   const careerFromUniv = univRaw.match(
     /(Ingenier[ií]a\s+[A-Za-zÁÉÍÓÚÑáéíóúñ\s]{3,55}|Licenciatura\s+[A-Za-zÁÉÍÓÚÑáéíóúñ\s]{3,55}|Arquitectura|Derecho|Contabilidad|Administraci[oó]n\s+[A-Za-zÁÉÍÓÚÑáéíóúñ\s]{3,40})/i
   )?.[1];
+  const careerFromMatricula = inferCareerFromMatricula(matricula);
 
   const career =
     careerCandidate && !/distinguidos|aviso|atenci[oó]n|estudiantes que/i.test(careerCandidate)
       ? toCleanName(careerCandidate)
       : careerFromUniv
         ? toCleanName(careerFromUniv)
-        : "Carrera · Portal O&M";
+        : careerFromMatricula ?? "Universidad Dominicana O&M";
 
   const campusCandidate = findField([/recinto/i, /sede/i, /extensi[oó]n/i, /campus/i]);
   const campus = campusCandidate ? toCleanName(campusCandidate) : "Universidad Dominicana O&M";
