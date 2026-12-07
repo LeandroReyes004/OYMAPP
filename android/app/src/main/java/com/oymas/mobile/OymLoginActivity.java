@@ -27,10 +27,13 @@ import androidx.core.view.WindowInsetsCompat;
 
 public class OymLoginActivity extends AppCompatActivity {
 
-    private static final String START_URL = "https://lms2.oymas.edu.do/profile.php";
+    // Always start on O&M's official login portal (inicio.oymas.edu.do),
+    // which redirects to lms2.oymas.edu.do/profile.php after login.
+    private static final String START_URL = "https://inicio.oymas.edu.do/";
 
     private WebView webView;
     private TextView titleView;
+    private TextView subtitleView;
     private Button syncButton;
     private ProgressBar progressBar;
     private volatile boolean isSyncing = false;
@@ -50,7 +53,7 @@ public class OymLoginActivity extends AppCompatActivity {
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
         toolbar.setBackgroundColor(Color.parseColor("#0055A5"));
         int padH = dp(12);
-        int padV = dp(10);
+        int padV = dp(8);
         toolbar.setPadding(padH, padV, padH, padV);
 
         Button closeBtn = new Button(this);
@@ -64,18 +67,30 @@ public class OymLoginActivity extends AppCompatActivity {
             finish();
         });
 
-        titleView = new TextView(this);
-        titleView.setText("Inicia sesión en O&M");
-        titleView.setTextColor(Color.WHITE);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        titleView.setTypeface(null, Typeface.BOLD);
-        titleView.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+        LinearLayout titleBox = new LinearLayout(this);
+        titleBox.setOrientation(LinearLayout.VERTICAL);
+        titleBox.setGravity(Gravity.CENTER);
+        titleBox.setLayoutParams(new LinearLayout.LayoutParams(
                 0,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 1f
-        );
-        titleView.setLayoutParams(titleParams);
+        ));
+
+        titleView = new TextView(this);
+        titleView.setText("Inicia sesión en O&M");
+        titleView.setTextColor(Color.WHITE);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        titleView.setTypeface(null, Typeface.BOLD);
+        titleView.setGravity(Gravity.CENTER);
+
+        subtitleView = new TextView(this);
+        subtitleView.setText("inicio.oymas.edu.do");
+        subtitleView.setTextColor(Color.parseColor("#DBEAFE"));
+        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        subtitleView.setGravity(Gravity.CENTER);
+
+        titleBox.addView(titleView);
+        titleBox.addView(subtitleView);
 
         syncButton = new Button(this);
         syncButton.setText("Sincronizar");
@@ -88,7 +103,7 @@ public class OymLoginActivity extends AppCompatActivity {
         syncButton.setOnClickListener(v -> triggerSync());
 
         toolbar.addView(closeBtn);
-        toolbar.addView(titleView);
+        toolbar.addView(titleBox);
         toolbar.addView(syncButton);
 
         // Progress bar
@@ -130,6 +145,9 @@ public class OymLoginActivity extends AppCompatActivity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        settings.setSupportMultipleWindows(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
         settings.setSupportZoom(true);
@@ -153,6 +171,7 @@ public class OymLoginActivity extends AppCompatActivity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                // Keep all O&M redirects (inicio.oymas.edu.do -> lms2.oymas.edu.do) inside this WebView
                 return false;
             }
 
@@ -161,14 +180,27 @@ public class OymLoginActivity extends AppCompatActivity {
                 super.onPageFinished(view, url);
                 if (url == null) return;
 
-                boolean onLms = url.toLowerCase().contains("lms2.oymas.edu.do");
-                if (onLms) {
-                    syncButton.setVisibility(View.VISIBLE);
-                }
+                CookieManager.getInstance().flush();
 
-                // Automatically sync once the student finishes logging in and lands on profile.php
-                if (!isSyncing && url.toLowerCase().contains("lms2.oymas.edu.do/profile.php")) {
-                    triggerSync();
+                String lower = url.toLowerCase();
+                if (lower.contains("inicio.oymas.edu.do")) {
+                    subtitleView.setText("inicio.oymas.edu.do");
+                } else if (lower.contains("lms2.oymas.edu.do")) {
+                    subtitleView.setText("lms2.oymas.edu.do");
+                    syncButton.setVisibility(View.VISIBLE);
+                    syncButton.setEnabled(true);
+
+                    // Wait briefly for post-login cookies/DOM to settle on lms2.oymas.edu.do, then auto-sync
+                    if (!isSyncing && !lower.contains("logout.php")) {
+                        titleView.setText("Sesión detectada · Sincronizando...");
+                        webView.postDelayed(() -> {
+                            if (!isFinishing() && !isDestroyed() && !isSyncing) {
+                                triggerSync();
+                            }
+                        }, 800);
+                    }
+                } else {
+                    subtitleView.setText(url.replaceFirst("^https?://", ""));
                 }
             }
         });
@@ -187,11 +219,12 @@ public class OymLoginActivity extends AppCompatActivity {
                 "  try {" +
                 "    const title = (document.title || '').toLowerCase();" +
                 "    const htmlNow = document.documentElement.outerHTML || '';" +
-                "    if (title.includes('just a moment') || htmlNow.toLowerCase().includes('cf-browser-verification')) {" +
+                "    const host = (window.location.hostname || '').toLowerCase();" +
+                "    if (!host.includes('lms2.oymas.edu.do')) {" +
                 "      window.OymNativeBridge.onNotReady();" +
                 "      return;" +
                 "    }" +
-                "    if (!htmlNow.includes('asignaturas.php') && !htmlNow.includes('logout.php') && !htmlNow.includes('profile.php')) {" +
+                "    if (title.includes('just a moment') || htmlNow.toLowerCase().includes('cf-browser-verification')) {" +
                 "      window.OymNativeBridge.onNotReady();" +
                 "      return;" +
                 "    }" +
@@ -210,7 +243,7 @@ public class OymLoginActivity extends AppCompatActivity {
                 "    };" +
                 "    const pages = {};" +
                 "    await Promise.all(Object.entries(targets).map(async ([key, targetUrl]) => {" +
-                "      if (normalizePath(targetUrl) === currentPath) {" +
+                "      if (normalizePath(targetUrl) === currentPath && htmlNow.length > 500) {" +
                 "        pages[key] = { html: htmlNow, url: currentUrl };" +
                 "        return;" +
                 "      }" +
@@ -218,12 +251,16 @@ public class OymLoginActivity extends AppCompatActivity {
                 "        const resp = await fetch(targetUrl, { method: 'GET', credentials: 'include' });" +
                 "        if (resp.ok) {" +
                 "          const text = await resp.text();" +
-                "          if (text && text.length > 500) {" +
+                "          if (text && text.length > 500 && !text.toLowerCase().includes('just a moment')) {" +
                 "            pages[key] = { html: text, url: resp.url || targetUrl };" +
                 "          }" +
                 "        }" +
                 "      } catch (e) {}" +
                 "    }));" +
+                "    if (Object.keys(pages).length === 0) {" +
+                "      window.OymNativeBridge.onNotReady();" +
+                "      return;" +
+                "    }" +
                 "    window.OymNativeBridge.onSyncComplete(JSON.stringify({ pages }));" +
                 "  } catch (err) {" +
                 "    window.OymNativeBridge.onSyncError(String(err));" +
@@ -275,7 +312,7 @@ public class OymLoginActivity extends AppCompatActivity {
         public void onSyncError(String message) {
             isSyncing = false;
             runOnUiThread(() -> {
-                titleView.setText("Error · Reintenta sincronizar");
+                titleView.setText("Reintenta pulsar Sincronizar");
                 syncButton.setEnabled(true);
             });
         }
